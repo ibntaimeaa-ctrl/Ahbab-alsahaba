@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>أحباب مسجد الصحابة</title>
 <meta name="theme-color" content="#14532d">
+<meta name="app-version" content="2">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
@@ -35,12 +36,24 @@ h2{margin:0 0 8px;color:#14532d}.hint{color:#6b5a35}.hidden{display:none!importa
 .addrow{display:flex;gap:8px;margin-top:12px}.addrow input{flex:1}
 .small{padding:8px 12px;font-size:14px}.danger{color:#991b1b}
 #gate{max-width:480px;margin:8vh auto}.gate input{width:100%;text-align:center;font-size:22px;margin:12px 0}
+#updateBar{position:sticky;top:10px;z-index:50;display:flex;gap:10px;align-items:center;justify-content:space-between;color:#fff;background:linear-gradient(160deg,#b45309,#92400e);border:1px solid #78350f;border-radius:20px;box-shadow:0 12px 24px rgba(69,52,18,.35),inset 0 2px 0 rgba(255,255,255,.4);padding:12px 16px;margin:10px 0;font-weight:800}
 #status{text-align:center;color:#6b5a35;font-size:14px;min-height:22px}
+.expblock{padding:12px 0;border-bottom:1px solid #e3d7b8}.expblock:last-child{border:0}
+.exphead{display:flex;align-items:center;gap:10px}.exphead .name{flex:1;font-weight:800;font-size:19px;color:#14532d}
+.exptotal{font-weight:800;color:#8a6d2f}.catnote{color:#6b5a35;font-size:14px;margin:2px 0 6px}
+.expline{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.expline input[type=text]{flex:1;min-width:140px}
+.del{border:0;border-radius:999px;width:38px;height:38px;cursor:pointer;color:#991b1b;background:linear-gradient(180deg,#fff,#f3d9d9);box-shadow:0 4px 0 #c99,0 8px 14px rgba(69,52,18,.18);font-weight:800}
+.addline{margin-top:10px}
+select.method{padding:10px 8px;font-weight:700;color:#14532d}
+.setwrap{padding:10px 0;border-bottom:1px solid #e3d7b8}.setwrap:last-child{border:0}
+.setnote{width:100%;margin-top:8px}
 @media(max-width:520px){.grid3{grid-template-columns:1fr 1fr 1fr}.mini b{font-size:16px}input[type=number]{width:105px}}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div id="updateBar" class="hidden"><span>فيه تحديث جديد للتطبيق</span><button class="btn primary small" id="updateBtn">حدّث دلوقتي</button></div>
   <section id="gate" class="card gate hidden">
     <div class="hero card" style="margin:0 0 14px"><h1>أحباب مسجد الصحابة</h1><div class="sub">المشاركة الشهرية</div></div>
     <h2>مفتاح الدخول</h2>
@@ -92,6 +105,7 @@ h2{margin:0 0 8px;color:#14532d}.hint{color:#6b5a35}.hidden{display:none!importa
 </div>
 <script>
 "use strict";
+const APP_VERSION="2";
 /* رابط قاعدة Firebase Realtime Database (من غير شرطة أخيرة). يتحط هنا بعد إنشاء المشروع. */
 const DB_URL = "https://ahbab-alsahaba-default-rtdb.firebaseio.com";
 const $=id=>document.getElementById(id);
@@ -100,6 +114,17 @@ let state=null,currentKey=localStorage.getItem("ahbab-key")||"",keyHash="",month
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)));return isFinite(n)&&n>0?n:0};
 const fmt=n=>n.toLocaleString("ar-EG",{maximumFractionDigits:2});
+const METHODS=[["","طريقة الدفع"],["cash","كاش"],["instapay","InstaPay"],["vodafone","محفظة فودافون"]];
+const payAmount=v=>num(v&&typeof v==="object"?v.amount:v);
+const payMethod=v=>(v&&typeof v==="object"&&v.method)||"";
+const expLines=v=>Array.isArray(v)?v:(num(v)>0?[{id:uid(),amount:num(v),note:""}]:[]);
+const expSum=v=>expLines(v).reduce((a,l)=>a+num(l.amount),0);
+function normalizeState(st){
+  if(!st)return st;
+  st.participants=st.participants||[];st.categories=st.categories||[];st.payments=st.payments||{};st.expenses=st.expenses||{};
+  for(const mk in st.expenses)for(const cid in st.expenses[mk])st.expenses[mk][cid]=expLines(st.expenses[mk][cid]);
+  return st;
+}
 function fresh(){return{participants:[],categories:[{id:uid(),name:"رواتب الأئمة"},{id:uid(),name:"خطباء الجمعة"},{id:uid(),name:"صيانة"}],payments:{},expenses:{},updatedAt:Date.now()}}
 async function hash(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("ahbab-alsahaba:"+s.replace(/\s+/g,"")));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function loadRemote(){
@@ -115,23 +140,62 @@ async function saveRemote(){
 function queueSave(){$("status").textContent="بيحفظ…";dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await saveRemote();dirty=false;$("status").textContent="اتحفظ ✓ "+new Date().toLocaleTimeString("ar-EG")}catch(e){$("status").textContent="الحفظ فشل، اتأكد من النت وحاول تاني"}},500)}
 function totals(){
   let allPay=0,allExp=0,carry=0;const mk=months[monthIdx].key;
-  for(const m of months){const p=Object.values(state.payments[m.key]||{}).reduce((a,b)=>a+num(b),0),e=Object.values(state.expenses[m.key]||{}).reduce((a,b)=>a+num(b),0);allPay+=p;allExp+=e;if(m.key<mk)carry+=p-e}
-  const mp=Object.values(state.payments[mk]||{}).reduce((a,b)=>a+num(b),0),me=Object.values(state.expenses[mk]||{}).reduce((a,b)=>a+num(b),0);
+  for(const m of months){const p=Object.values(state.payments[m.key]||{}).reduce((a,b)=>a+payAmount(b),0),e=Object.values(state.expenses[m.key]||{}).reduce((a,b)=>a+expSum(b),0);allPay+=p;allExp+=e;if(m.key<mk)carry+=p-e}
+  const mp=Object.values(state.payments[mk]||{}).reduce((a,b)=>a+payAmount(b),0),me=Object.values(state.expenses[mk]||{}).reduce((a,b)=>a+expSum(b),0);
   return{balance:allPay-allExp,carry,mp,me,remain:carry+mp-me};
 }
-function amountRows(el,items,bucket){
-  el.innerHTML="";const mk=months[monthIdx].key;state[bucket][mk]=state[bucket][mk]||{};
-  const visible=items.filter(x=>!x.hidden);
+function peopleRows(el){
+  el.innerHTML="";const mk=months[monthIdx].key;state.payments[mk]=state.payments[mk]||{};
+  const visible=state.participants.filter(x=>!x.hidden);
   if(!visible.length){el.innerHTML='<p class="hint">لسه مفيش أسماء هنا. زودهم من الإعدادات.</p>';return}
   for(const it of visible){
-    const row=document.createElement("div");row.className="row";
-    const val=num(state[bucket][mk][it.id]);
-    row.innerHTML='<div class="name"></div>'+(bucket==="payments"?'<span class="'+(val>0?"paid":"unpaid")+'">'+(val>0?"دفع ✓":"لسه ما دفعش")+"</span>":"");
+    const row=document.createElement("div");row.className="row";row.style.flexWrap="wrap";
+    const cur=state.payments[mk][it.id],val=payAmount(cur);
+    row.innerHTML='<div class="name"></div><span class="'+(val>0?"paid":"unpaid")+'">'+(val>0?"دفع ✓":"لسه ما دفعش")+"</span>";
     row.querySelector(".name").textContent=it.name;
     const inp=document.createElement("input");inp.type="number";inp.min="0";inp.inputMode="decimal";inp.placeholder="0";inp.value=val||"";
-    inp.oninput=()=>{state[bucket][mk][it.id]=num(inp.value);renderTotals();queueSave()};
-    inp.onchange=render;
-    row.appendChild(inp);el.appendChild(row);
+    const sel=document.createElement("select");sel.className="method";sel.setAttribute("aria-label","طريقة الدفع");
+    sel.innerHTML=METHODS.map(m=>'<option value="'+m[0]+'">'+m[1]+"</option>").join("");
+    sel.value=payMethod(cur);
+    const save=()=>{state.payments[mk][it.id]={amount:num(inp.value),method:sel.value};renderTotals();queueSave()};
+    inp.oninput=save;inp.onchange=render;sel.onchange=()=>{save();render()};
+    row.append(inp,sel);el.appendChild(row);
+  }
+}
+function expenseBlocks(el){
+  el.innerHTML="";const mk=months[monthIdx].key;state.expenses[mk]=state.expenses[mk]||{};
+  const visible=state.categories.filter(x=>!x.hidden);
+  if(!visible.length){el.innerHTML='<p class="hint">لسه مفيش بنود هنا. زودهم من الإعدادات.</p>';return}
+  for(const cat of visible){
+    let lines=expLines(state.expenses[mk][cat.id]);
+    if(!lines.length)lines=[{id:uid(),amount:0,note:""}];
+    state.expenses[mk][cat.id]=lines;
+    const block=document.createElement("div");block.className="expblock";
+    const head=document.createElement("div");head.className="exphead";
+    head.innerHTML='<div class="name"></div><div class="exptotal"></div>';
+    head.querySelector(".name").textContent=cat.name;
+    const totalEl=head.querySelector(".exptotal");
+    const showTotal=()=>{totalEl.textContent=fmt(expSum(lines))+" جنيه"};
+    showTotal();block.appendChild(head);
+    if(cat.note){const cn=document.createElement("div");cn.className="catnote";cn.textContent=cat.note;block.appendChild(cn)}
+    const linesEl=document.createElement("div");block.appendChild(linesEl);
+    const drawLines=()=>{
+      linesEl.innerHTML="";
+      lines.forEach((line,idx)=>{
+        const r=document.createElement("div");r.className="expline";
+        const amt=document.createElement("input");amt.type="number";amt.min="0";amt.inputMode="decimal";amt.placeholder="المبلغ";amt.value=num(line.amount)||"";
+        amt.oninput=()=>{line.amount=num(amt.value);showTotal();renderTotals();queueSave()};
+        const note=document.createElement("input");note.type="text";note.placeholder="ملاحظة، مثال: راتب فلان";note.value=line.note||"";
+        note.oninput=()=>{line.note=note.value;queueSave()};
+        const del=document.createElement("button");del.className="del";del.textContent="✕";del.title="امسح السطر";
+        del.onclick=()=>{lines.splice(idx,1);if(!lines.length)lines.push({id:uid(),amount:0,note:""});state.expenses[mk][cat.id]=lines;drawLines();showTotal();renderTotals();queueSave()};
+        r.append(amt,note,del);linesEl.appendChild(r);
+      });
+    };
+    drawLines();
+    const add=document.createElement("button");add.className="btn small addline";add.textContent="+ زود مبلغ تحت البند ده";
+    add.onclick=()=>{lines.push({id:uid(),amount:0,note:""});drawLines();queueSave();const inputs=linesEl.querySelectorAll("input[type=number]");inputs[inputs.length-1].focus()};
+    block.appendChild(add);el.appendChild(block);
   }
 }
 function renderTotals(){
@@ -139,32 +203,40 @@ function renderTotals(){
   $("balNow").textContent=fmt(t.balance)+" جنيه";$("sumPay").textContent=fmt(t.mp)+" جنيه";$("sumExp").textContent=fmt(t.me)+" جنيه";$("sumRemain").textContent=fmt(t.remain)+" جنيه";
   $("lblPay").textContent="مشاركات "+months[monthIdx].label;
   $("carryLine").textContent=t.carry?"مرحّل من الشهور اللي فاتت: "+fmt(t.carry)+" جنيه":"";
-  const vis=state.participants.filter(p=>!p.hidden),paid=vis.filter(p=>num((state.payments[mk]||{})[p.id])>0).length;
+  const vis=state.participants.filter(p=>!p.hidden),paid=vis.filter(p=>payAmount((state.payments[mk]||{})[p.id])>0).length;
   $("paidLine").textContent=vis.length?"دفع "+paid+" من "+vis.length:"";
 }
-function settingsRows(el,items){
+function settingsRows(el,items,withNote){
   el.innerHTML="";
   for(const it of items){
-    const row=document.createElement("div");row.className="row";
+    const wrap=document.createElement("div");wrap.className="setwrap";
+    const row=document.createElement("div");row.className="row";row.style.border="0";row.style.padding="0";
     const inp=document.createElement("input");inp.type="text";inp.value=it.name;inp.style.flex="1";inp.style.opacity=it.hidden?.45:1;
     inp.onchange=()=>{it.name=inp.value.trim()||it.name;queueSave();render()};
     const hide=document.createElement("button");hide.className="btn small";hide.textContent=it.hidden?"إظهار":"إخفاء";
     hide.onclick=()=>{it.hidden=!it.hidden;queueSave();render()};
-    row.append(inp,hide);el.appendChild(row);
+    row.append(inp,hide);wrap.appendChild(row);
+    if(withNote){
+      const note=document.createElement("input");note.type="text";note.className="setnote";
+      note.placeholder="ملحوظة تحت البند ده (اختياري)";note.value=it.note||"";
+      note.onchange=()=>{it.note=note.value.trim();queueSave();render()};
+      wrap.appendChild(note);
+    }
+    el.appendChild(wrap);
   }
 }
 function render(){
   $("monthSel").value=String(monthIdx);
-  amountRows($("people"),state.participants,"payments");
-  amountRows($("expenses"),state.categories,"expenses");
+  peopleRows($("people"));
+  expenseBlocks($("expenses"));
   settingsRows($("peopleSet"),state.participants);
-  settingsRows($("catSet"),state.categories);
+  settingsRows($("catSet"),state.categories,true);
   renderTotals();
 }
 async function openWithKey(k){
   k=String(k||"").replace(/\s+/g,"");if(k.length<4){$("gateMsg").textContent="المفتاح قصير قوي، اكتبه صح.";return}
   $("gateMsg").textContent="بيفتح…";currentKey=k;keyHash=await hash(k);
-  try{state=await loadRemote()}catch(e){$("gateMsg").textContent="مش قادر أوصل لقاعدة البيانات، اتأكد من النت.";return}
+  try{state=normalizeState(await loadRemote())}catch(e){$("gateMsg").textContent="مش قادر أوصل لقاعدة البيانات، اتأكد من النت.";return}
   if(!state){state=fresh();try{await saveRemote()}catch(e){$("gateMsg").textContent="مش قادر أنشئ الصندوق، اتأكد من النت.";return}}
   localStorage.setItem("ahbab-key",k);
   $("gate").classList.add("hidden");$("app").classList.remove("hidden");render();
@@ -182,7 +254,19 @@ $("changeKey").onclick=async()=>{const v=$("newKey").value.replace(/\s+/g,"");if
 $("logout").onclick=()=>{localStorage.removeItem("ahbab-key");location.reload()};
 $("gateBtn").onclick=()=>openWithKey($("gateKey").value);
 $("gateKey").addEventListener("keydown",e=>{if(e.key==="Enter")openWithKey($("gateKey").value)});
-setInterval(async()=>{if(!state||dirty||document.activeElement&&document.activeElement.tagName==="INPUT")return;try{const s=await loadRemote();if(s&&s.updatedAt!==state.updatedAt){state=s;render();$("status").textContent="اتحدثت البيانات ✓"}}catch(e){}},4000);
+setInterval(async()=>{if(!state||dirty||document.activeElement&&document.activeElement.tagName==="INPUT")return;try{const s=await loadRemote();if(s&&s.updatedAt!==state.updatedAt){state=normalizeState(s);render();$("status").textContent="اتحدثت البيانات ✓"}}catch(e){}},4000);
+async function checkUpdate(){
+  try{
+    const r=await fetch(location.pathname+"?vcheck="+Date.now(),{cache:"no-store"});
+    if(!r.ok)return;
+    const t=await r.text();
+    const m=t.match(/name="app-version" content="([^"]+)"/);
+    if(m&&m[1]!==APP_VERSION)$("updateBar").classList.remove("hidden");
+  }catch(e){}
+}
+$("updateBtn").onclick=()=>{location.replace(location.pathname+"?v="+Date.now())};
+checkUpdate();setInterval(checkUpdate,5*60*1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate()});
 if(currentKey)openWithKey(currentKey);else $("gate").classList.remove("hidden");
 </script>
 </body>
