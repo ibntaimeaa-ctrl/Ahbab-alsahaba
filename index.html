@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>أحباب مسجد الصحابة</title>
 <meta name="theme-color" content="#14532d">
-<meta name="app-version" content="5">
+<meta name="app-version" content="6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
@@ -67,6 +67,9 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 .fundrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.25)}
 .fundrow:last-child{border:0}.fundrow .fname{flex:1;font-weight:700}.fundrow .famt{font-weight:800;min-width:110px;text-align:left}
 .fundeye{padding:6px 12px;font-size:14px}
+.bigtotal{font-size:clamp(24px,6vw,34px);font-weight:800;color:#14532d;text-align:center;margin:14px 0 6px}
+.monthrow{padding:10px 0;border-bottom:1px solid #e3d7b8;font-weight:700;line-height:1.9}.monthrow:last-child{border:0}
+.monthrow b{color:#14532d;font-size:19px}
 @media(max-width:520px){.grid3{grid-template-columns:1fr 1fr 1fr}.mini b{font-size:16px}input[type=number]{width:105px}}
 </style>
 </head>
@@ -102,16 +105,21 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
         <div class="grid3">
           <div class="mini"><span id="lblPay">مشاركات الشهر</span><b id="sumPay">0</b></div>
           <div class="mini"><span>مصاريف الشهر</span><b id="sumExp">0</b></div>
-          <div class="mini"><span>باقي الشهر</span><b id="sumRemain">0</b></div>
+          <div class="mini"><span>إجمالي الرصيد الحالي</span><b id="sumRemain">0</b></div>
         </div>
         <p id="payBreak"></p><p id="carryLine"></p><p id="paidLine"></p>
         <button class="btn small eye baleye" id="balEye" aria-expanded="false">👁 إظهار الأرقام</button>
         <div class="fundyear"><h3>السنة دي — كل صندوق فيه كام</h3><div id="fundBalances"></div><p id="fundSumLine" style="margin:8px 0 0"></p></div>
       </div>
       <div class="card">
+        <div class="sechead"><h2>إجمالي الشهور</h2><button class="btn small eye" id="monthsEye" aria-expanded="false">👁 إظهار</button></div>
+        <div id="monthsBody" class="hidden"><div id="monthsList"></div></div>
+      </div>
+      <div class="card">
         <div class="sechead"><h2>المشاركون</h2><button class="btn small eye" id="peopleEye" aria-expanded="false">👁 إظهار</button></div>
         <p class="summary" id="peopleSummary"></p>
         <div id="peopleBody" class="hidden">
+          <div class="bigtotal" id="peopleTotal"></div>
           <input id="peopleSearch" class="search" type="text" placeholder="ابحث بالاسم">
           <div id="unpaidNames"></div>
           <div id="people"></div>
@@ -121,6 +129,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
         <div class="sechead"><h2>مساهمات أخرى</h2><button class="btn small eye" id="otherEye" aria-expanded="false">👁 إظهار</button></div>
         <p class="summary" id="otherSummary"></p>
         <div id="otherBody" class="hidden">
+          <div class="bigtotal" id="otherTotal"></div>
           <div class="expform">
             <input id="otherName" type="text" placeholder="اسم المساهم">
             <input id="otherAmount" type="number" min="0" inputmode="decimal" placeholder="المبلغ">
@@ -136,6 +145,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
         <div class="sechead"><h2>المصاريف</h2><button class="btn small eye" id="expEye" aria-expanded="false">👁 إظهار</button></div>
         <p class="summary" id="expSummary"></p>
         <div id="expBody" class="hidden">
+          <div class="bigtotal" id="expTotal"></div>
           <div class="expform">
             <select id="expCat" aria-label="اختر البند"></select>
             <input id="expAmount" type="number" min="0" inputmode="decimal" placeholder="المبلغ">
@@ -165,12 +175,12 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 </div>
 <script>
 "use strict";
-const APP_VERSION="5";
+const APP_VERSION="6";
 /* رابط قاعدة Firebase Realtime Database (من غير شرطة أخيرة). يتحط هنا بعد إنشاء المشروع. */
 const DB_URL = "https://ahbab-alsahaba-default-rtdb.firebaseio.com";
 const $=id=>document.getElementById(id);
 const months=[];{let d=new Date(2026,11,1);for(let i=0;i<120;i++){months.push({key:d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),label:d.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})});d=new Date(d.getFullYear(),d.getMonth()+1,1);}}
-let peopleOpen=false,expOpen=false,otherOpen=false,balOpen=false;const fundEyes=new Set();let peopleQuery="",editingExp=null,editingOther=null;
+let peopleOpen=false,expOpen=false,otherOpen=false,balOpen=false,monthsOpen=false;const fundEyes=new Set();let peopleQuery="",editingExp=null,editingOther=null;
 let state=null,currentKey=localStorage.getItem("ahbab-key")||"",keyHash="",monthIdx=0,saveTimer=null,dirty=false;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)));return isFinite(n)&&n>0?n:0};
@@ -374,6 +384,26 @@ function renderFundBalances(t){
   }
   $("fundSumLine").textContent=balOpen?("مجموع الصناديق: "+fmt(sum)+" جنيه = رصيد الصندوق الحالي "+fmt(t.balance)+" جنيه"):"مجموع الصناديق بيساوي رصيد الصندوق الحالي اللي فوق.";
 }
+function renderMonths(){
+  const el=$("monthsList");el.innerHTML="";
+  let running=0;const rows=[];
+  for(const m of months){
+    const pay=Object.values(state.payments[m.key]||{}).reduce((a,b)=>a+payAmount(b),0)
+      +(state.otherContributions[m.key]||[]).reduce((a,c)=>a+num(c.amount),0);
+    const exp=Object.values(state.expenses[m.key]||{}).reduce((a,b)=>a+expSum(b),0);
+    if(pay<=0&&exp<=0)continue;
+    running+=pay-exp;
+    rows.push({label:m.label,pay,exp,exit:running});
+  }
+  if(!rows.length){el.innerHTML='<p class="hint">لسه مفيش شهور مسجلة.</p>';return}
+  rows.forEach((r,i)=>{
+    const div=document.createElement("div");div.className="monthrow";
+    const b=document.createElement("b");b.textContent=r.label;div.appendChild(b);
+    const last=i===rows.length-1;
+    div.appendChild(document.createTextNode(" — الإجمالي: "+fmt(r.pay)+" جنيه • المصاريف: "+fmt(r.exp)+" جنيه • "+(last?"الموجود حتى الآن: ":"خرجت منه بـ: ")+fmt(r.exit)+" جنيه"));
+    el.appendChild(div);
+  });
+}
 function renderTotals(){
   const t=totals(),mk=months[monthIdx].key;
   const mask=v=>balOpen?fmt(v)+" جنيه":"••••••";
@@ -391,9 +421,12 @@ function renderTotals(){
   const expCount=Object.values(state.expenses[mk]||{}).reduce((a,v)=>a+expLines(v).filter(l=>num(l.amount)>0||l.note).length,0);
   $("payBreak").textContent=balOpen?("مشاركون شهريون: "+fmt(t.mpPeople)+" جنيه + مساهمات أخرى: "+fmt(t.mo)+" جنيه"):"";
   const otherList=state.otherContributions[mk]||[];
-  const perFund=state.funds.map(f=>f.name+": "+fmt(otherList.filter(c=>c.fundId===f.id).reduce((a,c)=>a+num(c.amount),0))+" جنيه").join(" • ");
-  $("otherSummary").textContent="مساهمات أخرى في الشهر: "+fmt(t.mo)+" جنيه"+(otherList.length?" ("+otherList.length+" مساهمة)":"")+(perFund?" — "+perFund:"");
-  $("expSummary").textContent="مصاريف الشهر: "+fmt(t.me)+" جنيه"+(expCount?" ("+expCount+" مصروف)":"");
+  $("peopleTotal").textContent="إجمالي الاشتراكات: "+fmt(t.mpPeople)+" جنيه";
+  $("otherTotal").textContent="إجمالي المساهمات الأخرى: "+fmt(t.mo)+" جنيه";
+  $("expTotal").textContent="إجمالي المصاريف: "+fmt(t.me)+" جنيه";
+  $("otherSummary").textContent=otherOpen?"":(otherList.length?"عدد المساهمات: "+otherList.length:"");
+  $("expSummary").textContent=expOpen?"":(expCount?"عدد المصاريف: "+expCount:"");
+  renderMonths();
 }
 function settingsRows(el,items,withNote){
   el.innerHTML="";
@@ -416,6 +449,9 @@ function settingsRows(el,items,withNote){
 }
 function render(){
   $("monthSel").value=String(monthIdx);
+  $("monthsBody").classList.toggle("hidden",!monthsOpen);
+  $("monthsEye").textContent=monthsOpen?"👁 إخفاء":"👁 إظهار";
+  $("monthsEye").setAttribute("aria-expanded",String(monthsOpen));
   $("peopleBody").classList.toggle("hidden",!peopleOpen);
   $("peopleEye").textContent=peopleOpen?"👁 إخفاء":"👁 إظهار";
   $("peopleEye").setAttribute("aria-expanded",String(peopleOpen));
@@ -449,6 +485,7 @@ $("nextMonth").onclick=()=>{if(monthIdx<months.length-1){monthIdx++;render()}};
 $("tabMonth").onclick=()=>{$("monthPage").classList.remove("hidden");$("settingsPage").classList.add("hidden");$("tabMonth").classList.add("on");$("tabSettings").classList.remove("on")};
 $("tabSettings").onclick=()=>{$("settingsPage").classList.remove("hidden");$("monthPage").classList.add("hidden");$("tabSettings").classList.add("on");$("tabMonth").classList.remove("on")};
 $("balEye").onclick=()=>{balOpen=!balOpen;renderTotals()};
+$("monthsEye").onclick=()=>{monthsOpen=!monthsOpen;render()};
 $("peopleEye").onclick=()=>{peopleOpen=!peopleOpen;render()};
 $("expEye").onclick=()=>{expOpen=!expOpen;render()};
 $("peopleSearch").oninput=e=>{peopleQuery=e.target.value;peopleRows($("people"))};
