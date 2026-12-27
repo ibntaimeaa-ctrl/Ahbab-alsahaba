@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>أحباب مسجد الصحابة</title>
 <meta name="theme-color" content="#14532d">
-<meta name="app-version" content="3">
+<meta name="app-version" content="4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
@@ -98,7 +98,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
           <div class="mini"><span>مصاريف الشهر</span><b id="sumExp">0</b></div>
           <div class="mini"><span>باقي الشهر</span><b id="sumRemain">0</b></div>
         </div>
-        <p id="carryLine"></p><p id="paidLine"></p>
+        <p id="payBreak"></p><p id="carryLine"></p><p id="paidLine"></p>
       </div>
       <div class="card">
         <div class="sechead"><h2>المشاركون</h2><button class="btn small eye" id="peopleEye" aria-expanded="false">👁 إظهار</button></div>
@@ -107,6 +107,21 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
           <input id="peopleSearch" class="search" type="text" placeholder="ابحث بالاسم">
           <div id="unpaidNames"></div>
           <div id="people"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sechead"><h2>مساهمات أخرى</h2><button class="btn small eye" id="otherEye" aria-expanded="false">👁 إظهار</button></div>
+        <p class="summary" id="otherSummary"></p>
+        <div id="otherBody" class="hidden">
+          <div class="expform">
+            <input id="otherName" type="text" placeholder="اسم المساهم">
+            <input id="otherAmount" type="number" min="0" inputmode="decimal" placeholder="المبلغ">
+            <select id="otherFund" aria-label="اختر الصندوق"></select>
+            <button class="btn primary" id="otherAdd">إضافة مساهمة</button>
+            <button class="btn small hidden" id="otherCancel">إلغاء التعديل</button>
+          </div>
+          <div class="addrow"><input id="newFundQuick" type="text" placeholder="صندوق جديد، مثال: صندوق الصيانة"><button class="btn primary" id="addFundQuick">زود صندوق</button></div>
+          <div id="otherList"></div>
         </div>
       </div>
       <div class="card">
@@ -130,6 +145,8 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
         <div class="addrow"><input id="newPerson" type="text" placeholder="اسم مشارك جديد"><button class="btn primary" id="addPerson">زود</button></div></div>
       <div class="card"><h2>بنود المصاريف</h2><div id="catSet"></div>
         <div class="addrow"><input id="newCat" type="text" placeholder="بند مصروف جديد"><button class="btn primary" id="addCat">زود</button></div></div>
+      <div class="card"><h2>صناديق المساهمات الأخرى</h2><div id="fundSet"></div>
+        <div class="addrow"><input id="newFund" type="text" placeholder="صندوق جديد، مثال: صندوق كذا"><button class="btn primary" id="addFund">زود</button></div></div>
       <div class="card"><h2>مفتاح الدخول</h2>
         <p class="hint">المفتاح الحالي هو اللي فتحت بيه. لو غيّرته، الصندوق هيتنقل للمفتاح الجديد ولازم تبلغ كل المشاركين بيه.</p>
         <div class="addrow"><input id="newKey" type="tel" inputmode="numeric" placeholder="المفتاح الجديد"><button class="btn" id="changeKey">غيّر المفتاح</button></div>
@@ -139,12 +156,12 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 </div>
 <script>
 "use strict";
-const APP_VERSION="3";
+const APP_VERSION="4";
 /* رابط قاعدة Firebase Realtime Database (من غير شرطة أخيرة). يتحط هنا بعد إنشاء المشروع. */
 const DB_URL = "https://ahbab-alsahaba-default-rtdb.firebaseio.com";
 const $=id=>document.getElementById(id);
 const months=[];{let d=new Date(2026,11,1);for(let i=0;i<120;i++){months.push({key:d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),label:d.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})});d=new Date(d.getFullYear(),d.getMonth()+1,1);}}
-let peopleOpen=false,expOpen=false,peopleQuery="",editingExp=null;
+let peopleOpen=false,expOpen=false,otherOpen=false,peopleQuery="",editingExp=null,editingOther=null;
 let state=null,currentKey=localStorage.getItem("ahbab-key")||"",keyHash="",monthIdx=0,saveTimer=null,dirty=false;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)));return isFinite(n)&&n>0?n:0};
@@ -156,11 +173,11 @@ const expLines=v=>Array.isArray(v)?v:(num(v)>0?[{id:uid(),amount:num(v),note:""}
 const expSum=v=>expLines(v).reduce((a,l)=>a+num(l.amount),0);
 function normalizeState(st){
   if(!st)return st;
-  st.participants=st.participants||[];st.categories=st.categories||[];st.payments=st.payments||{};st.expenses=st.expenses||{};
+  st.participants=st.participants||[];st.categories=st.categories||[];st.payments=st.payments||{};st.expenses=st.expenses||{};st.funds=st.funds||[];st.otherContributions=st.otherContributions||{};
   for(const mk in st.expenses)for(const cid in st.expenses[mk])st.expenses[mk][cid]=expLines(st.expenses[mk][cid]);
   return st;
 }
-function fresh(){return{participants:[],categories:[{id:uid(),name:"رواتب الأئمة"},{id:uid(),name:"خطباء الجمعة"},{id:uid(),name:"صيانة"}],payments:{},expenses:{},updatedAt:Date.now()}}
+function fresh(){return{participants:[],categories:[{id:uid(),name:"رواتب الأئمة"},{id:uid(),name:"خطباء الجمعة"},{id:uid(),name:"صيانة"}],payments:{},expenses:{},funds:[],otherContributions:{},updatedAt:Date.now()}}
 async function hash(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("ahbab-alsahaba:"+s.replace(/\s+/g,"")));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function loadRemote(){
   if(!DB_URL){const raw=localStorage.getItem("ahbab-"+keyHash);return raw?JSON.parse(raw):null}
@@ -175,9 +192,10 @@ async function saveRemote(){
 function queueSave(){$("status").textContent="بيحفظ…";dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await saveRemote();dirty=false;$("status").textContent="اتحفظ ✓ "+new Date().toLocaleTimeString("ar-EG")}catch(e){$("status").textContent="الحفظ فشل، اتأكد من النت وحاول تاني"}},500)}
 function totals(){
   let allPay=0,allExp=0,carry=0;const mk=months[monthIdx].key;
-  for(const m of months){const p=Object.values(state.payments[m.key]||{}).reduce((a,b)=>a+payAmount(b),0),e=Object.values(state.expenses[m.key]||{}).reduce((a,b)=>a+expSum(b),0);allPay+=p;allExp+=e;if(m.key<mk)carry+=p-e}
-  const mp=Object.values(state.payments[mk]||{}).reduce((a,b)=>a+payAmount(b),0),me=Object.values(state.expenses[mk]||{}).reduce((a,b)=>a+expSum(b),0);
-  return{balance:allPay-allExp,carry,mp,me,remain:carry+mp-me};
+  const otherSum=k=>(state.otherContributions[k]||[]).reduce((a,c)=>a+num(c.amount),0);
+  for(const m of months){const p=Object.values(state.payments[m.key]||{}).reduce((a,b)=>a+payAmount(b),0)+otherSum(m.key),e=Object.values(state.expenses[m.key]||{}).reduce((a,b)=>a+expSum(b),0);allPay+=p;allExp+=e;if(m.key<mk)carry+=p-e}
+  const mpPeople=Object.values(state.payments[mk]||{}).reduce((a,b)=>a+payAmount(b),0),mo=otherSum(mk),mp=mpPeople+mo,me=Object.values(state.expenses[mk]||{}).reduce((a,b)=>a+expSum(b),0);
+  return{balance:allPay-allExp,carry,mp,mpPeople,mo,me,remain:carry+mp-me};
 }
 function peopleRows(el){
   el.innerHTML="";const mk=months[monthIdx].key;state.payments[mk]=state.payments[mk]||{};
@@ -248,6 +266,66 @@ function submitExpense(){
     resetExpForm();queueSave();expOpen=false;render();
   }
 }
+
+const fundName=id=>{const f=state.funds.find(x=>x.id===id);return f?f.name:"صندوق محذوف"};
+function otherRows(el){
+  el.innerHTML="";const mk=months[monthIdx].key;state.otherContributions[mk]=state.otherContributions[mk]||[];
+  const sel=$("otherFund"),prev=sel.value;
+  sel.innerHTML=state.funds.map(f=>'<option value="'+f.id+'">'+f.name.replace(/</g,"&lt;")+"</option>").join("");
+  if(state.funds.some(f=>f.id===prev))sel.value=prev;
+  const list=state.otherContributions[mk];
+  if(!state.funds.length){el.innerHTML='<p class="hint">لسه مفيش صناديق. زود صندوق الأول من تحت أو من الإعدادات.</p>';return}
+  if(!list.length){el.innerHTML='<p class="hint">لسه مفيش مساهمات أخرى في الشهر ده.</p>';return}
+  for(const c of list){
+    const r=document.createElement("div");r.className="exprow";
+    const info=document.createElement("div");info.className="expinfo";
+    const b=document.createElement("b");b.textContent=c.name+" — "+fmt(num(c.amount))+" جنيه";info.appendChild(b);
+    const n=document.createElement("div");n.className="expnote";n.textContent=fundName(c.fundId);info.appendChild(n);
+    const edit=document.createElement("button");edit.className="btn small";edit.textContent="تعديل";
+    edit.onclick=()=>{editingOther=c.id;$("otherName").value=c.name;$("otherAmount").value=num(c.amount)||"";sel.value=c.fundId;$("otherAdd").textContent="حفظ التعديل";$("otherCancel").classList.remove("hidden");$("otherName").focus()};
+    const del=document.createElement("button");del.className="btn small danger";del.textContent="مسح";
+    del.onclick=()=>{if(!confirm("تمسح مساهمة "+c.name+" "+fmt(num(c.amount))+" جنيه؟"))return;state.otherContributions[mk]=list.filter(x=>x.id!==c.id);if(editingOther===c.id)resetOtherForm();queueSave();render()};
+    r.append(info,edit,del);el.appendChild(r);
+  }
+}
+function resetOtherForm(){editingOther=null;$("otherName").value="";$("otherAmount").value="";$("otherAdd").textContent="إضافة مساهمة";$("otherCancel").classList.add("hidden")}
+function submitOther(){
+  const mk=months[monthIdx].key;state.otherContributions[mk]=state.otherContributions[mk]||[];
+  const name=$("otherName").value.trim(),amount=num($("otherAmount").value),fundId=$("otherFund").value;
+  if(!fundId){alert("زود صندوق واختاره الأول");return}
+  if(!name){alert("اكتب اسم المساهم");$("otherName").focus();return}
+  if(amount<=0){alert("اكتب مبلغ المساهمة");$("otherAmount").focus();return}
+  if(editingOther){
+    const c=state.otherContributions[mk].find(x=>x.id===editingOther);
+    if(c){c.name=name;c.amount=amount;c.fundId=fundId}
+    resetOtherForm();queueSave();render();
+  }else{
+    state.otherContributions[mk].push({id:uid(),name,amount,fundId});
+    resetOtherForm();queueSave();otherOpen=false;render();
+  }
+}
+function fundSettings(el){
+  el.innerHTML="";
+  if(!state.funds.length){el.innerHTML='<p class="hint">لسه مفيش صناديق.</p>';return}
+  for(const f of state.funds){
+    const wrap=document.createElement("div");wrap.className="setwrap";
+    const row=document.createElement("div");row.className="row";row.style.border="0";row.style.padding="0";
+    const inp=document.createElement("input");inp.type="text";inp.value=f.name;inp.style.flex="1";
+    inp.onchange=()=>{f.name=inp.value.trim()||f.name;queueSave();render()};
+    const del=document.createElement("button");del.className="btn small danger";del.textContent="مسح";
+    del.onclick=()=>{
+      const used=Object.values(state.otherContributions).some(list=>(list||[]).some(c=>c.fundId===f.id));
+      if(used){alert("الصندوق ده فيه مساهمات مسجلة، ما ينفعش يتمسح. انقل المساهمات لصندوق تاني الأول من تعديل كل مساهمة.");return}
+      if(!confirm("تمسح صندوق "+f.name+"؟"))return;
+      state.funds=state.funds.filter(x=>x.id!==f.id);queueSave();render();
+    };
+    row.append(inp,del);wrap.appendChild(row);el.appendChild(wrap);
+  }
+}
+function addFundFrom(inputId){
+  const v=$(inputId).value.trim();if(!v)return;
+  state.funds.push({id:uid(),name:v});$(inputId).value="";queueSave();render();
+}
 function renderTotals(){
   const t=totals(),mk=months[monthIdx].key;
   $("balNow").textContent=fmt(t.balance)+" جنيه";$("sumPay").textContent=fmt(t.mp)+" جنيه";$("sumExp").textContent=fmt(t.me)+" جنيه";$("sumRemain").textContent=fmt(t.remain)+" جنيه";
@@ -259,6 +337,10 @@ function renderTotals(){
   $("peopleSummary").textContent=vis.length?("لسه ما دفعوش: "+unpaid.length+" من "+vis.length):"لسه مفيش مشاركين، زودهم من الإعدادات";
   $("unpaidNames").innerHTML=unpaid.length?'<div class="unpaidnames">لسه ما دفعش: '+unpaid.map(p=>p.name.replace(/</g,"&lt;")).join("، ")+"</div>":'<div class="unpaidnames">الكل دفع ✓</div>';
   const expCount=Object.values(state.expenses[mk]||{}).reduce((a,v)=>a+expLines(v).filter(l=>num(l.amount)>0||l.note).length,0);
+  $("payBreak").textContent="مشاركون شهريون: "+fmt(t.mpPeople)+" جنيه + مساهمات أخرى: "+fmt(t.mo)+" جنيه";
+  const otherList=state.otherContributions[mk]||[];
+  const perFund=state.funds.map(f=>f.name+": "+fmt(otherList.filter(c=>c.fundId===f.id).reduce((a,c)=>a+num(c.amount),0))+" جنيه").join(" • ");
+  $("otherSummary").textContent="مساهمات أخرى في الشهر: "+fmt(t.mo)+" جنيه"+(otherList.length?" ("+otherList.length+" مساهمة)":"")+(perFund?" — "+perFund:"");
   $("expSummary").textContent="مصاريف الشهر: "+fmt(t.me)+" جنيه"+(expCount?" ("+expCount+" مصروف)":"");
 }
 function settingsRows(el,items,withNote){
@@ -285,13 +367,18 @@ function render(){
   $("peopleBody").classList.toggle("hidden",!peopleOpen);
   $("peopleEye").textContent=peopleOpen?"👁 إخفاء":"👁 إظهار";
   $("peopleEye").setAttribute("aria-expanded",String(peopleOpen));
+  $("otherBody").classList.toggle("hidden",!otherOpen);
+  $("otherEye").textContent=otherOpen?"👁 إخفاء":"👁 إظهار";
+  $("otherEye").setAttribute("aria-expanded",String(otherOpen));
   $("expBody").classList.toggle("hidden",!expOpen);
   $("expEye").textContent=expOpen?"👁 إخفاء":"👁 إظهار";
   $("expEye").setAttribute("aria-expanded",String(expOpen));
   peopleRows($("people"));
+  otherRows($("otherList"));
   expenseBlocks($("expenses"));
   settingsRows($("peopleSet"),state.participants);
   settingsRows($("catSet"),state.categories,true);
+  fundSettings($("fundSet"));
   renderTotals();
 }
 async function openWithKey(k){
@@ -312,6 +399,11 @@ $("tabSettings").onclick=()=>{$("settingsPage").classList.remove("hidden");$("mo
 $("peopleEye").onclick=()=>{peopleOpen=!peopleOpen;render()};
 $("expEye").onclick=()=>{expOpen=!expOpen;render()};
 $("peopleSearch").oninput=e=>{peopleQuery=e.target.value;peopleRows($("people"))};
+$("otherEye").onclick=()=>{otherOpen=!otherOpen;render()};
+$("otherAdd").onclick=submitOther;
+$("otherCancel").onclick=()=>resetOtherForm();
+$("addFundQuick").onclick=()=>addFundFrom("newFundQuick");
+$("addFund").onclick=()=>addFundFrom("newFund");
 $("expAdd").onclick=submitExpense;
 $("expCancel").onclick=()=>resetExpForm();
 $("addPerson").onclick=()=>{const v=$("newPerson").value.trim();if(v){state.participants.push({id:uid(),name:v});$("newPerson").value="";queueSave();render()}};
