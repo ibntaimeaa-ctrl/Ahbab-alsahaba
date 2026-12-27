@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>أحباب مسجد الصحابة</title>
 <meta name="theme-color" content="#14532d">
-<meta name="app-version" content="4">
+<meta name="app-version" content="5">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
@@ -61,6 +61,12 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 .exprow:last-child{border:0}
 .expinfo{flex:1;min-width:150px}.expinfo b{color:#14532d;font-size:18px}
 .expnote{color:#6b5a35;font-size:14px}
+.baleye{margin-top:10px}
+.fundyear{margin-top:16px;text-align:right;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);border-radius:18px;padding:12px 14px;box-shadow:inset 0 2px 0 rgba(255,255,255,.35)}
+.fundyear h3{margin:0 0 6px;color:#f5d98b;font-size:19px}
+.fundrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.25)}
+.fundrow:last-child{border:0}.fundrow .fname{flex:1;font-weight:700}.fundrow .famt{font-weight:800;min-width:110px;text-align:left}
+.fundeye{padding:6px 12px;font-size:14px}
 @media(max-width:520px){.grid3{grid-template-columns:1fr 1fr 1fr}.mini b{font-size:16px}input[type=number]{width:105px}}
 </style>
 </head>
@@ -99,6 +105,8 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
           <div class="mini"><span>باقي الشهر</span><b id="sumRemain">0</b></div>
         </div>
         <p id="payBreak"></p><p id="carryLine"></p><p id="paidLine"></p>
+        <button class="btn small eye baleye" id="balEye" aria-expanded="false">👁 إظهار الأرقام</button>
+        <div class="fundyear"><h3>السنة دي — كل صندوق فيه كام</h3><div id="fundBalances"></div><p id="fundSumLine" style="margin:8px 0 0"></p></div>
       </div>
       <div class="card">
         <div class="sechead"><h2>المشاركون</h2><button class="btn small eye" id="peopleEye" aria-expanded="false">👁 إظهار</button></div>
@@ -132,6 +140,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
             <select id="expCat" aria-label="اختر البند"></select>
             <input id="expAmount" type="number" min="0" inputmode="decimal" placeholder="المبلغ">
             <input id="expNote" type="text" placeholder="ملاحظة، مثال: راتب فلان">
+            <select id="expFund" aria-label="المصروف ده من صندوق مين"></select>
             <button class="btn primary" id="expAdd">إضافة مصروف</button>
             <button class="btn small hidden" id="expCancel">إلغاء التعديل</button>
           </div>
@@ -145,7 +154,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
         <div class="addrow"><input id="newPerson" type="text" placeholder="اسم مشارك جديد"><button class="btn primary" id="addPerson">زود</button></div></div>
       <div class="card"><h2>بنود المصاريف</h2><div id="catSet"></div>
         <div class="addrow"><input id="newCat" type="text" placeholder="بند مصروف جديد"><button class="btn primary" id="addCat">زود</button></div></div>
-      <div class="card"><h2>صناديق المساهمات الأخرى</h2><div id="fundSet"></div>
+      <div class="card"><h2>الصناديق</h2><div id="fundSet"></div>
         <div class="addrow"><input id="newFund" type="text" placeholder="صندوق جديد، مثال: صندوق كذا"><button class="btn primary" id="addFund">زود</button></div></div>
       <div class="card"><h2>مفتاح الدخول</h2>
         <p class="hint">المفتاح الحالي هو اللي فتحت بيه. لو غيّرته، الصندوق هيتنقل للمفتاح الجديد ولازم تبلغ كل المشاركين بيه.</p>
@@ -156,12 +165,12 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 </div>
 <script>
 "use strict";
-const APP_VERSION="4";
+const APP_VERSION="5";
 /* رابط قاعدة Firebase Realtime Database (من غير شرطة أخيرة). يتحط هنا بعد إنشاء المشروع. */
 const DB_URL = "https://ahbab-alsahaba-default-rtdb.firebaseio.com";
 const $=id=>document.getElementById(id);
 const months=[];{let d=new Date(2026,11,1);for(let i=0;i<120;i++){months.push({key:d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),label:d.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})});d=new Date(d.getFullYear(),d.getMonth()+1,1);}}
-let peopleOpen=false,expOpen=false,otherOpen=false,peopleQuery="",editingExp=null,editingOther=null;
+let peopleOpen=false,expOpen=false,otherOpen=false,balOpen=false;const fundEyes=new Set();let peopleQuery="",editingExp=null,editingOther=null;
 let state=null,currentKey=localStorage.getItem("ahbab-key")||"",keyHash="",monthIdx=0,saveTimer=null,dirty=false;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)));return isFinite(n)&&n>0?n:0};
@@ -169,6 +178,7 @@ const fmt=n=>n.toLocaleString("ar-EG",{maximumFractionDigits:2});
 const METHODS=[["","طريقة الدفع"],["cash","كاش"],["instapay","InstaPay"],["vodafone","محفظة فودافون"]];
 const payAmount=v=>num(v&&typeof v==="object"?v.amount:v);
 const payMethod=v=>(v&&typeof v==="object"&&v.method)||"";
+const payFund=v=>(v&&typeof v==="object"&&v.fundId)||"";
 const expLines=v=>Array.isArray(v)?v:(num(v)>0?[{id:uid(),amount:num(v),note:""}]:[]);
 const expSum=v=>expLines(v).reduce((a,l)=>a+num(l.amount),0);
 function normalizeState(st){
@@ -213,9 +223,12 @@ function peopleRows(el){
     const sel=document.createElement("select");sel.className="method";sel.setAttribute("aria-label","طريقة الدفع");
     sel.innerHTML=METHODS.map(m=>'<option value="'+m[0]+'">'+m[1]+"</option>").join("");
     sel.value=payMethod(cur);
-    const save=()=>{state.payments[mk][it.id]={amount:num(inp.value),method:sel.value};renderTotals();queueSave()};
-    inp.oninput=save;inp.onchange=render;sel.onchange=()=>{save();render()};
-    row.append(inp,sel);el.appendChild(row);
+    const fsel=document.createElement("select");fsel.className="method";fsel.setAttribute("aria-label","على صندوق مين");
+    fsel.innerHTML='<option value="">على صندوق مين؟</option>'+state.funds.map(f=>'<option value="'+f.id+'">'+f.name.replace(/</g,"&lt;")+"</option>").join("");
+    fsel.value=payFund(cur);
+    const save=()=>{state.payments[mk][it.id]={amount:num(inp.value),method:sel.value,fundId:fsel.value};renderTotals();queueSave()};
+    inp.oninput=save;inp.onchange=render;sel.onchange=()=>{save();render()};fsel.onchange=()=>{save();render()};
+    row.append(inp,sel,fsel);el.appendChild(row);
   }
 }
 function expenseBlocks(el){
@@ -224,6 +237,9 @@ function expenseBlocks(el){
   const sel=$("expCat"),prev=sel.value;
   sel.innerHTML=visible.map(c=>'<option value="'+c.id+'">'+c.name.replace(/</g,"&lt;")+"</option>").join("");
   if(visible.some(c=>c.id===prev))sel.value=prev;
+  const fsel=$("expFund"),fprev=fsel.value;
+  fsel.innerHTML='<option value="">من صندوق مين؟ (غير محدد)</option>'+state.funds.map(f=>'<option value="'+f.id+'">'+f.name.replace(/</g,"&lt;")+"</option>").join("");
+  if(state.funds.some(f=>f.id===fprev))fsel.value=fprev;
   let count=0;
   for(const cat of visible){
     const lines=expLines(state.expenses[mk][cat.id]);
@@ -236,8 +252,9 @@ function expenseBlocks(el){
       const b=document.createElement("b");b.textContent=cat.name+" — "+fmt(num(line.amount))+" جنيه";info.appendChild(b);
       if(cat.note){const cn=document.createElement("div");cn.className="expnote";cn.textContent=cat.note;info.appendChild(cn)}
       if(line.note){const n=document.createElement("div");n.className="expnote";n.textContent=line.note;info.appendChild(n)}
+      const fn=document.createElement("div");fn.className="expnote";fn.textContent="من: "+(line.fundId?fundName(line.fundId):"غير محدد");info.appendChild(fn);
       const edit=document.createElement("button");edit.className="btn small";edit.textContent="تعديل";
-      edit.onclick=()=>{editingExp={catId:cat.id,lineId:line.id};sel.value=cat.id;$("expAmount").value=num(line.amount)||"";$("expNote").value=line.note||"";$("expAdd").textContent="حفظ التعديل";$("expCancel").classList.remove("hidden");$("expAmount").focus()};
+      edit.onclick=()=>{editingExp={catId:cat.id,lineId:line.id};sel.value=cat.id;$("expAmount").value=num(line.amount)||"";$("expNote").value=line.note||"";$("expFund").value=line.fundId||"";$("expAdd").textContent="حفظ التعديل";$("expCancel").classList.remove("hidden");$("expAmount").focus()};
       const del=document.createElement("button");del.className="btn small danger";del.textContent="مسح";
       del.onclick=()=>{if(!confirm("تمسح المصروف ده؟ "+cat.name+" "+fmt(num(line.amount))+" جنيه"))return;state.expenses[mk][cat.id]=lines.filter(l=>l.id!==line.id);if(editingExp&&editingExp.lineId===line.id)resetExpForm();queueSave();render()};
       r.append(info,edit,del);el.appendChild(r);
@@ -246,23 +263,23 @@ function expenseBlocks(el){
   if(!visible.length)el.innerHTML='<p class="hint">لسه مفيش بنود هنا. زودهم من الإعدادات.</p>';
   else if(!count)el.innerHTML='<p class="hint">لسه مفيش مصاريف مسجلة في الشهر ده.</p>';
 }
-function resetExpForm(){editingExp=null;$("expAmount").value="";$("expNote").value="";$("expAdd").textContent="إضافة مصروف";$("expCancel").classList.add("hidden")}
+function resetExpForm(){editingExp=null;$("expAmount").value="";$("expNote").value="";$("expFund").value="";$("expAdd").textContent="إضافة مصروف";$("expCancel").classList.add("hidden")}
 function submitExpense(){
   const mk=months[monthIdx].key;state.expenses[mk]=state.expenses[mk]||{};
-  const catId=$("expCat").value,amount=num($("expAmount").value),note=$("expNote").value.trim();
+  const catId=$("expCat").value,amount=num($("expAmount").value),note=$("expNote").value.trim(),fundId=$("expFund").value;
   if(!catId){alert("اختار البند الأول");return}
   if(amount<=0){alert("اكتب مبلغ المصروف");$("expAmount").focus();return}
   if(editingExp){
     const oldLines=expLines(state.expenses[mk][editingExp.catId]);
     const line=oldLines.find(l=>l.id===editingExp.lineId);
-    if(line&&editingExp.catId===catId){line.amount=amount;line.note=note}
+    if(line&&editingExp.catId===catId){line.amount=amount;line.note=note;line.fundId=fundId}
     else{
       state.expenses[mk][editingExp.catId]=oldLines.filter(l=>l.id!==editingExp.lineId);
-      const nl=expLines(state.expenses[mk][catId]);nl.push({id:uid(),amount,note});state.expenses[mk][catId]=nl;
+      const nl=expLines(state.expenses[mk][catId]);nl.push({id:uid(),amount,note,fundId});state.expenses[mk][catId]=nl;
     }
     resetExpForm();queueSave();render();
   }else{
-    const lines=expLines(state.expenses[mk][catId]);lines.push({id:uid(),amount,note});state.expenses[mk][catId]=lines;
+    const lines=expLines(state.expenses[mk][catId]);lines.push({id:uid(),amount,note,fundId});state.expenses[mk][catId]=lines;
     resetExpForm();queueSave();expOpen=false;render();
   }
 }
@@ -314,8 +331,10 @@ function fundSettings(el){
     inp.onchange=()=>{f.name=inp.value.trim()||f.name;queueSave();render()};
     const del=document.createElement("button");del.className="btn small danger";del.textContent="مسح";
     del.onclick=()=>{
-      const used=Object.values(state.otherContributions).some(list=>(list||[]).some(c=>c.fundId===f.id));
-      if(used){alert("الصندوق ده فيه مساهمات مسجلة، ما ينفعش يتمسح. انقل المساهمات لصندوق تاني الأول من تعديل كل مساهمة.");return}
+      const used=Object.values(state.otherContributions).some(list=>(list||[]).some(c=>c.fundId===f.id))
+        ||Object.values(state.payments).some(m=>Object.values(m||{}).some(v=>payFund(v)===f.id))
+        ||Object.values(state.expenses).some(m=>Object.values(m||{}).some(v=>expLines(v).some(l=>l.fundId===f.id)));
+      if(used){alert("الصندوق ده مربوط بدفعات أو مساهمات أو مصاريف مسجلة، ما ينفعش يتمسح. انقلها لصندوق تاني الأول.");return}
       if(!confirm("تمسح صندوق "+f.name+"؟"))return;
       state.funds=state.funds.filter(x=>x.id!==f.id);queueSave();render();
     };
@@ -326,18 +345,51 @@ function addFundFrom(inputId){
   const v=$(inputId).value.trim();if(!v)return;
   state.funds.push({id:uid(),name:v});$(inputId).value="";queueSave();render();
 }
+function fundBalances(){
+  const bal={};let unspecified=0,hasUnspecified=false;
+  const add=(fid,amt)=>{if(fid&&state.funds.some(f=>f.id===fid))bal[fid]=(bal[fid]||0)+amt;else{unspecified+=amt;hasUnspecified=true}};
+  for(const m of months){
+    for(const v of Object.values(state.payments[m.key]||{}))if(payAmount(v)>0)add(payFund(v),payAmount(v));
+    for(const c of (state.otherContributions[m.key]||[]))add(c.fundId,num(c.amount));
+    for(const v of Object.values(state.expenses[m.key]||{}))for(const l of expLines(v))if(num(l.amount)>0)add(l.fundId,-num(l.amount));
+  }
+  return{bal,unspecified,hasUnspecified};
+}
+function renderFundBalances(t){
+  const el=$("fundBalances");el.innerHTML="";
+  const{bal,unspecified,hasUnspecified}=fundBalances();
+  const rows=state.funds.map(f=>({id:f.id,name:f.name,amt:bal[f.id]||0}));
+  if(hasUnspecified)rows.push({id:"__none",name:"غير محدد",amt:unspecified});
+  if(!rows.length){el.innerHTML='<p style="margin:4px 0">لسه مفيش صناديق. زود صندوق من الإعدادات أو من قسم مساهمات أخرى.</p>';$("fundSumLine").textContent="";return}
+  let sum=0;
+  for(const r of rows){
+    sum+=r.amt;
+    const row=document.createElement("div");row.className="fundrow";
+    const nm=document.createElement("div");nm.className="fname";nm.textContent=r.name;
+    const amt=document.createElement("div");amt.className="famt";amt.textContent=fundEyes.has(r.id)?fmt(r.amt)+" جنيه":"••••••";
+    const eye=document.createElement("button");eye.className="btn small fundeye";eye.textContent=fundEyes.has(r.id)?"👁 إخفاء":"👁 إظهار";
+    eye.setAttribute("aria-expanded",String(fundEyes.has(r.id)));
+    eye.onclick=()=>{fundEyes.has(r.id)?fundEyes.delete(r.id):fundEyes.add(r.id);renderTotals()};
+    row.append(nm,amt,eye);el.appendChild(row);
+  }
+  $("fundSumLine").textContent=balOpen?("مجموع الصناديق: "+fmt(sum)+" جنيه = رصيد الصندوق الحالي "+fmt(t.balance)+" جنيه"):"مجموع الصناديق بيساوي رصيد الصندوق الحالي اللي فوق.";
+}
 function renderTotals(){
   const t=totals(),mk=months[monthIdx].key;
-  $("balNow").textContent=fmt(t.balance)+" جنيه";$("sumPay").textContent=fmt(t.mp)+" جنيه";$("sumExp").textContent=fmt(t.me)+" جنيه";$("sumRemain").textContent=fmt(t.remain)+" جنيه";
+  const mask=v=>balOpen?fmt(v)+" جنيه":"••••••";
+  $("balNow").textContent=mask(t.balance);$("sumPay").textContent=mask(t.mp);$("sumExp").textContent=mask(t.me);$("sumRemain").textContent=mask(t.remain);
+  $("balEye").textContent=balOpen?"👁 إخفاء الأرقام":"👁 إظهار الأرقام";
+  $("balEye").setAttribute("aria-expanded",String(balOpen));
+  renderFundBalances(t);
   $("lblPay").textContent="مشاركات "+months[monthIdx].label;
-  $("carryLine").textContent=t.carry?"مرحّل من الشهور اللي فاتت: "+fmt(t.carry)+" جنيه":"";
+  $("carryLine").textContent=(balOpen&&t.carry)?"مرحّل من الشهور اللي فاتت: "+fmt(t.carry)+" جنيه":"";
   const vis=state.participants.filter(p=>!p.hidden),paid=vis.filter(p=>payAmount((state.payments[mk]||{})[p.id])>0).length;
   $("paidLine").textContent=vis.length?"دفع "+paid+" من "+vis.length:"";
   const unpaid=vis.filter(p=>payAmount((state.payments[mk]||{})[p.id])<=0);
   $("peopleSummary").textContent=vis.length?("لسه ما دفعوش: "+unpaid.length+" من "+vis.length):"لسه مفيش مشاركين، زودهم من الإعدادات";
   $("unpaidNames").innerHTML=unpaid.length?'<div class="unpaidnames">لسه ما دفعش: '+unpaid.map(p=>p.name.replace(/</g,"&lt;")).join("، ")+"</div>":'<div class="unpaidnames">الكل دفع ✓</div>';
   const expCount=Object.values(state.expenses[mk]||{}).reduce((a,v)=>a+expLines(v).filter(l=>num(l.amount)>0||l.note).length,0);
-  $("payBreak").textContent="مشاركون شهريون: "+fmt(t.mpPeople)+" جنيه + مساهمات أخرى: "+fmt(t.mo)+" جنيه";
+  $("payBreak").textContent=balOpen?("مشاركون شهريون: "+fmt(t.mpPeople)+" جنيه + مساهمات أخرى: "+fmt(t.mo)+" جنيه"):"";
   const otherList=state.otherContributions[mk]||[];
   const perFund=state.funds.map(f=>f.name+": "+fmt(otherList.filter(c=>c.fundId===f.id).reduce((a,c)=>a+num(c.amount),0))+" جنيه").join(" • ");
   $("otherSummary").textContent="مساهمات أخرى في الشهر: "+fmt(t.mo)+" جنيه"+(otherList.length?" ("+otherList.length+" مساهمة)":"")+(perFund?" — "+perFund:"");
@@ -396,6 +448,7 @@ $("prevMonth").onclick=()=>{if(monthIdx>0){monthIdx--;render()}};
 $("nextMonth").onclick=()=>{if(monthIdx<months.length-1){monthIdx++;render()}};
 $("tabMonth").onclick=()=>{$("monthPage").classList.remove("hidden");$("settingsPage").classList.add("hidden");$("tabMonth").classList.add("on");$("tabSettings").classList.remove("on")};
 $("tabSettings").onclick=()=>{$("settingsPage").classList.remove("hidden");$("monthPage").classList.add("hidden");$("tabSettings").classList.add("on");$("tabMonth").classList.remove("on")};
+$("balEye").onclick=()=>{balOpen=!balOpen;renderTotals()};
 $("peopleEye").onclick=()=>{peopleOpen=!peopleOpen;render()};
 $("expEye").onclick=()=>{expOpen=!expOpen;render()};
 $("peopleSearch").oninput=e=>{peopleQuery=e.target.value;peopleRows($("people"))};
