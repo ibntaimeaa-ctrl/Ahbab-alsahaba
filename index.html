@@ -5,8 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>أحباب مسجد الصحابة</title>
 <meta name="theme-color" content="#14532d">
-<meta name="app-version" content="6">
+<meta name="app-version" content="7">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="مسجد الصحابة">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -38,6 +44,9 @@ h2{margin:0 0 8px;color:#14532d}.hint{color:#6b5a35}.hidden{display:none!importa
 #gate{max-width:480px;margin:8vh auto}.gate input{width:100%;text-align:center;font-size:22px;margin:12px 0}
 #updateBar{position:sticky;top:10px;z-index:50;display:flex;gap:10px;align-items:center;justify-content:space-between;color:#fff;background:linear-gradient(160deg,#b45309,#92400e);border:1px solid #78350f;border-radius:20px;box-shadow:0 12px 24px rgba(69,52,18,.35),inset 0 2px 0 rgba(255,255,255,.4);padding:12px 16px;margin:10px 0;font-weight:800}
 #status{text-align:center;color:#6b5a35;font-size:14px;min-height:22px}
+#installBar{position:sticky;top:10px;z-index:60;display:flex;gap:10px;align-items:center;color:#fff;background:linear-gradient(160deg,#1d7a44,#0f4427);border:1px solid #0b3d20;border-radius:20px;box-shadow:0 12px 24px rgba(69,52,18,.35),inset 0 2px 0 rgba(255,255,255,.4);padding:12px 16px;margin:10px 0;font-weight:800}
+#installBar .txt{flex:1;line-height:1.6}
+#installClose{border:0;background:transparent;color:#fff;font-size:20px;font-weight:800;cursor:pointer;padding:4px 8px}
 .expblock{padding:12px 0;border-bottom:1px solid #e3d7b8}.expblock:last-child{border:0}
 .exphead{display:flex;align-items:center;gap:10px}.exphead .name{flex:1;font-weight:800;font-size:19px;color:#14532d}
 .exptotal{font-weight:800;color:#8a6d2f}.catnote{color:#6b5a35;font-size:14px;margin:2px 0 6px}
@@ -75,6 +84,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 </head>
 <body>
 <div class="wrap">
+  <div id="installBar" class="hidden"><span class="txt" id="installTxt">نزّل التطبيق على الهاتف عشان تفتحه على طول من الشاشة الرئيسية</span><button class="btn primary small" id="installBtn">نزّل التطبيق على الهاتف</button><button id="installClose" aria-label="إغلاق">✕</button></div>
   <div id="updateBar" class="hidden"><span>فيه تحديث جديد للتطبيق</span><button class="btn primary small" id="updateBtn">حدّث دلوقتي</button></div>
   <section id="gate" class="card gate hidden">
     <div class="hero card" style="margin:0 0 14px"><h1>أحباب مسجد الصحابة</h1><div class="sub">المشاركة الشهرية</div></div>
@@ -175,7 +185,7 @@ select.method{padding:10px 8px;font-weight:700;color:#14532d}
 </div>
 <script>
 "use strict";
-const APP_VERSION="6";
+const APP_VERSION="7";
 /* رابط قاعدة Firebase Realtime Database (من غير شرطة أخيرة). يتحط هنا بعد إنشاء المشروع. */
 const DB_URL = "https://ahbab-alsahaba-default-rtdb.firebaseio.com";
 const $=id=>document.getElementById(id);
@@ -513,6 +523,26 @@ async function checkUpdate(){
   }catch(e){}
 }
 $("updateBtn").onclick=()=>{location.replace(location.pathname+"?v="+Date.now())};
+/* تثبيت التطبيق على الهاتف */
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
+let deferredInstall=null;
+const isStandalone=()=>window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
+const installDismissed=()=>{try{const t=+localStorage.getItem("ahbab-install-dismissed")||0;return Date.now()-t<14*24*60*60*1000}catch(e){return false}};
+function showInstallBar(ios){
+  if(isStandalone()||installDismissed())return;
+  if(ios){$("installTxt").textContent="نزّل التطبيق على الهاتف: دوس زر المشاركة ⬆ وبعدين «إضافة إلى الشاشة الرئيسية»";$("installBtn").classList.add("hidden")}
+  $("installBar").classList.remove("hidden");
+}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;showInstallBar(false)});
+window.addEventListener("appinstalled",()=>{deferredInstall=null;$("installBar").classList.add("hidden")});
+$("installBtn").onclick=async()=>{
+  if(!deferredInstall)return;
+  deferredInstall.prompt();
+  try{const r=await deferredInstall.userChoice;if(r&&r.outcome==="accepted")$("installBar").classList.add("hidden")}catch(e){}
+  deferredInstall=null;
+};
+$("installClose").onclick=()=>{$("installBar").classList.add("hidden");try{localStorage.setItem("ahbab-install-dismissed",String(Date.now()))}catch(e){}};
+if(/iphone|ipad|ipod/i.test(navigator.userAgent)&&!isStandalone())showInstallBar(true);
 checkUpdate();setInterval(checkUpdate,5*60*1000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate()});
 if(currentKey)openWithKey(currentKey);else $("gate").classList.remove("hidden");
